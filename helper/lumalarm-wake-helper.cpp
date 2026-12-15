@@ -595,7 +595,7 @@ bool WakeHelper::waitForRtcArm()
                                          QStringList() << QStringLiteral("-m")
                                                        << QStringLiteral("show"),
                                          &ok, &err, 5000);
-        if (ok && out.startsWith(QLatin1String("alarm: on")))
+        if (ok && WakePolicy::rtcShowSaysArmed(out))
             return true;
         if (timer.elapsed() >= kArmVerifyTimeoutMs)
             return false;
@@ -622,7 +622,7 @@ bool WakeHelper::rtcAlarmArmed() const
     if (!ok && err.contains(QLatin1String("busy")))
         return true;
 
-    return out.startsWith(QStringLiteral("alarm: on"));
+    return WakePolicy::rtcShowSaysArmed(out);
 }
 
 bool WakeHelper::wakeRecordExists() const
