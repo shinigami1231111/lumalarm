@@ -109,6 +109,19 @@ inline QStringList pkcheckArguments(const QString &busName, uint pid)
 // in-memory or on-disk state of its own.
 inline const char *const kTimerPrefix = "lumalarm-wake-";
 
+// `rtcwake -m show` reports the alarm on a line "alarm: on  <time>" (or
+// "alarm: off"). Without /etc/adjtime it first prints "rtcwake: assuming RTC
+// uses UTC ..." on stdout, so the status line is not always the first one.
+inline bool rtcShowSaysArmed(const QString &out)
+{
+    const QStringList lines = out.split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        if (line.trimmed().startsWith(QLatin1String("alarm: on")))
+            return true;
+    }
+    return false;
+}
+
 // The requested delay is written into the transient timer's Description=, which
 // lives in systemd and therefore survives a helper restart. Parse and render
 // strictly: anything that is not exactly our own label is ignored.

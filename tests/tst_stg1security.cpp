@@ -453,6 +453,7 @@ private slots:
     void sharedBoundaryIsTheSingleSourceOfTruth();
     void helperXmlDeclaresExactlyTheFourMethods();
     void pkcheckArgumentsEnableInteraction();
+    void rtcShowParsingFindsTheAlarmLineAfterTheUtcNotice();
     void polkitActionIdMatchesThePolicyFile();
     void polkitFailsClosedOnUnknownSubject();
     void polkitAuthorizesRootFastPath();
@@ -536,6 +537,19 @@ void TestStg1Security::sharedBoundaryIsTheSingleSourceOfTruth()
                                QStringLiteral("disable"), QStringLiteral("show")})
         QVERIFY2(!WakePolicy::isValidWakeMode(bad),
                  qPrintable(QStringLiteral("'%1' must be rejected as a mode").arg(bad)));
+}
+
+void TestStg1Security::rtcShowParsingFindsTheAlarmLineAfterTheUtcNotice()
+{
+    // As printed on a system without /etc/adjtime (openSUSE MicroOS): the
+    // notice comes first, on stdout.
+    QVERIFY(WakePolicy::rtcShowSaysArmed(QStringLiteral(
+        "rtcwake: assuming RTC uses UTC ...\nalarm: on  Sat Dec 12 10:22:12 2026")));
+    QVERIFY(WakePolicy::rtcShowSaysArmed(QStringLiteral("alarm: on  Sat Dec 12 10:22:12 2026")));
+    QVERIFY(!WakePolicy::rtcShowSaysArmed(QStringLiteral(
+        "rtcwake: assuming RTC uses UTC ...\nalarm: off")));
+    QVERIFY(!WakePolicy::rtcShowSaysArmed(QStringLiteral("alarm: off")));
+    QVERIFY(!WakePolicy::rtcShowSaysArmed(QString()));
 }
 
 void TestStg1Security::pkcheckArgumentsEnableInteraction()

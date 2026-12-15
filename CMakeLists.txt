@@ -189,6 +189,14 @@ qt_add_executable(lumalarm-wake-helper
     src/wake/WakeCaps.cpp
 )
 target_link_libraries(lumalarm-wake-helper PRIVATE Qt6::Core Qt6::DBus)
+# Absolute paths of the tools the root helper runs (no PATH lookup).
+set(LUMALARM_RTCWAKE "/usr/sbin/rtcwake" CACHE FILEPATH "rtcwake run by the wake helper")
+set(LUMALARM_PKCHECK "/usr/bin/pkcheck" CACHE FILEPATH "pkcheck run by the wake helper")
+set(LUMALARM_SYSTEMCTL "/usr/bin/systemctl" CACHE FILEPATH "systemctl run by the wake helper")
+target_compile_definitions(lumalarm-wake-helper PRIVATE
+    LUMALARM_RTCWAKE="${LUMALARM_RTCWAKE}"
+    LUMALARM_PKCHECK="${LUMALARM_PKCHECK}"
+    LUMALARM_SYSTEMCTL="${LUMALARM_SYSTEMCTL}")
 # The helper shares the STG-1 boundary/polkit/timer contract with the app so
 # the two can never enforce different rules (see src/wake/WakeSecurity.h).
 target_include_directories(lumalarm-wake-helper PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

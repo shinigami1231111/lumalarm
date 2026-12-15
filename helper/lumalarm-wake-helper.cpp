@@ -63,6 +63,25 @@
 #include <sys/wait.h>
 #include <unistd.h> // fork, setsid, execvp, read, write, unlink
 
+// The tools this root helper runs, by absolute path: no PATH lookup decides
+// which binary runs as root. Distributions with other locations override them
+// at configure time (CMake LUMALARM_RTCWAKE, LUMALARM_PKCHECK,
+// LUMALARM_SYSTEMCTL).
+#ifndef LUMALARM_RTCWAKE
+#define LUMALARM_RTCWAKE "/usr/sbin/rtcwake"
+#endif
+#ifndef LUMALARM_PKCHECK
+#define LUMALARM_PKCHECK "/usr/bin/pkcheck"
+#endif
+#ifndef LUMALARM_SYSTEMCTL
+#define LUMALARM_SYSTEMCTL "/usr/bin/systemctl"
+#endif
+namespace {
+const QString kRtcwake = QStringLiteral(LUMALARM_RTCWAKE);
+const QString kPkcheck = QStringLiteral(LUMALARM_PKCHECK);
+const QString kSystemctl = QStringLiteral(LUMALARM_SYSTEMCTL);
+} // namespace
+
 #include "wake/WakeCaps.h"
 #include "wake/WakeSecurity.h"
 
@@ -418,7 +437,7 @@ QStringList WakeHelper::armedTimerBasesFromSystemd() const
         QStringLiteral("%1*.timer").arg(QLatin1String(WakePolicy::kTimerPrefix)),
     };
     QProcess p;
-    p.start(QStringLiteral("systemctl"), args); // argument list — never a shell
+    p.start(kSystemctl, args); // argument list — never a shell
     if (!p.waitForStarted(3000) || !p.waitForFinished(5000))
         return QStringList();
     if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0)
@@ -511,17 +530,17 @@ bool WakeHelper::stopTimer(const QString &unitBase, QString *error)
     // D5: use the fully-qualified .timer name — a bare `systemctl stop
     // lumalarm-wake-<uuid>` resolves to <base>.service, "succeeds" (the
     // inactive service stops fine) and leaves the timer armed.
-    if (!runCommand(QStringLiteral("systemctl"),
+    if (!runCommand(kSystemctl,
                     QStringList() << QStringLiteral("stop") << unitBase + QStringLiteral(".timer"),
                     error))
         return false;
 
     // Best-effort cleanup of the leftover service unit and any failed-unit
     // state; not fatal if they are already gone.
-    runCommand(QStringLiteral("systemctl"),
+    runCommand(kSystemctl,
                QStringList() << QStringLiteral("stop") << unitBase + QStringLiteral(".service"),
                nullptr);
-    runCommand(QStringLiteral("systemctl"),
+    runCommand(kSystemctl,
                QStringList() << QStringLiteral("reset-failed")
                              << unitBase + QStringLiteral(".timer")
                              << unitBase + QStringLiteral(".service"),
@@ -561,7 +580,7 @@ bool WakeHelper::stopRtcwake(QString *error)
         m_armedAtMs = 0;
     }
 
-    return runCommand(QStringLiteral("rtcwake"),
+    return runCommand(kRtcwake,
                       QStringList() << QStringLiteral("-m") << QStringLiteral("disable"), error);
 }
 
@@ -572,11 +591,11 @@ bool WakeHelper::waitForRtcArm()
     for (;;) {
         bool ok = false;
         QString err;
-        const QString out = runForOutput(QStringLiteral("rtcwake"),
+        const QString out = runForOutput(kRtcwake,
                                          QStringList() << QStringLiteral("-m")
                                                        << QStringLiteral("show"),
                                          &ok, &err, 5000);
-        if (ok && out.startsWith(QLatin1String("alarm: on")))
+        if (ok && WakePolicy::rtcShowSaysArmed(out))
             return true;
         if (timer.elapsed() >= kArmVerifyTimeoutMs)
             return false;
@@ -590,7 +609,7 @@ bool WakeHelper::rtcAlarmArmed() const
 {
     bool ok = false;
     QString err;
-    const QString out = runForOutput(QStringLiteral("rtcwake"),
+    const QString out = runForOutput(kRtcwake,
                                      QStringList() << QStringLiteral("-m")
                                                    << QStringLiteral("show"),
                                      &ok, &err, 5000);
@@ -603,7 +622,7 @@ bool WakeHelper::rtcAlarmArmed() const
     if (!ok && err.contains(QLatin1String("busy")))
         return true;
 
-    return out.startsWith(QStringLiteral("alarm: on"));
+    return WakePolicy::rtcShowSaysArmed(out);
 }
 
 bool WakeHelper::wakeRecordExists() const
@@ -751,7 +770,7 @@ bool WakeHelper::authorize(uint uid, QString *reason) const
     // The arguments (including the action id) come from the shared STG-1
     // header so they cannot drift from what the app and tests expect.
     QProcess p;
-    p.start(QStringLiteral("pkcheck"), WakePolicy::pkcheckArguments(busName, pid));
+    p.start(kPkcheck, WakePolicy::pkcheckArguments(busName, pid));
     if (!p.waitForStarted(5000)) {
         if (reason)
             *reason =
@@ -879,7 +898,7 @@ bool WakeHelper::ScheduleWake(uint seconds, const QString &mode, QString &messag
     qint64 workerPid = 0;
     const QStringList armArgs{QStringLiteral("-m"), mode, QStringLiteral("-s"),
                               QString::number(seconds)};
-    if (spawnDetached(QStringLiteral("rtcwake"), armArgs, &workerPid, &err)) {
+    if (spawnDetached(kRtcwake, armArgs, &workerPid, &err)) {
         writeWakeRecord(mode, seconds, workerPid); // re-written with the real PID
         m_state = QStringLiteral("scheduled");
         m_unitName.clear();
@@ -905,10 +924,10 @@ bool WakeHelper::ScheduleWake(uint seconds, const QString &mode, QString &messag
                 return true;
             qWarning() << "[wake-helper] ScheduleWake: uid" << uid
                        << "- first arm did not land, retrying once";
-            (void)runCommand(QStringLiteral("rtcwake"),
+            (void)runCommand(kRtcwake,
                             QStringList() << QStringLiteral("-m") << QStringLiteral("disable"),
                             nullptr);
-            if (spawnDetached(QStringLiteral("rtcwake"), armArgs, &workerPid, &err)) {
+            if (spawnDetached(kRtcwake, armArgs, &workerPid, &err)) {
                 writeWakeRecord(mode, seconds, workerPid);
                 m_rtcwakePid = workerPid;
                 m_armedAtMs = QDateTime::currentMSecsSinceEpoch();
@@ -1019,7 +1038,7 @@ bool WakeHelper::CancelWake(QString &message)
     // there is no reason to guess at a state the hardware would only confirm.
     if (wakeRecordExists()) {
         QString err;
-        if (!runCommand(QStringLiteral("rtcwake"),
+        if (!runCommand(kRtcwake,
                         QStringList() << QStringLiteral("-m") << QStringLiteral("disable"), &err)) {
             m_state = QStringLiteral("error");
             m_lastError = err;
